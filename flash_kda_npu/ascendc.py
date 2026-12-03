@@ -548,7 +548,7 @@ def _rtc(rel: str, name: str, sizes: list[int]) -> None:
 
 
 _SOURCES: list[tuple[str, str, list[int]]] = [
-    ("flash_kda_npu/csrc/ascendc/fwd_kernel1_pre_gram.cpp", "kda_pre_gram_mix", [8] * 23 + [4] * 9),
+    ("flash_kda_npu/csrc/ascendc/fwd_kernel1_pre_gram.cpp", "kda_pre_gram_mix", [8] * 23 + [4] * 10),
     ("flash_kda_npu/csrc/ascendc/fwd_kernel1_solve_wide.cpp", "kda_solve_wu_wide", [8] * 4 + [4]),
     ("flash_kda_npu/csrc/ascendc/fwd_kernel1_solve_assemble.cpp", "kda_solve_assemble", [8] * 2 + [4]),
     ("flash_kda_npu/csrc/ascendc/fwd_kernel1_solve_cube.cpp", "kda_solve_wu_cube_kernel", [8] * 5 + [4]),
@@ -654,6 +654,7 @@ def kda_fwd_ascendc(
     A_log: torch.Tensor | None = None,
     bias: torch.Tensor | None = None,
     lower_bound: float = -5.0,
+    gate_mode: int = 0,
     out: torch.Tensor | None = None,
     final_state: torch.Tensor | None = None,
     valid_lengths: torch.Tensor | None = None,
@@ -827,6 +828,7 @@ def kda_fwd_ascendc(
         _pack_float32(lower_bound), _pack_float32(scale), _pack_int32(pre_unroll),
         _pack_int32(qk_row_bytes), _pack_int32(g_row_bytes),
         _pack_int32(g.dtype == torch.bfloat16),
+        _pack_int32(gate_mode),
     ]
     _launch("kda_pre_gram_mix", (chunk_heads + 2 * pre_unroll - 1) // (2 * pre_unroll),
             pre_args, stream)
