@@ -94,7 +94,7 @@ def _sequence_offsets(cu_seqlens, steps):
     return offsets
 
 
-def _run_ascendc(q, k, v, g, beta, scale, out, A_log, dt_bias, lower_bound,
+def _run_ascendc(q, k, v, g, beta, scale, out, A_log, dt_bias, lower_bound, gate_mode,
                  initial_state, final_state, cu_seqlens):
     """Execute validated inputs via fixed, aligned-packed, or general-packed paths."""
     from . import ascendc
@@ -106,7 +106,7 @@ def _run_ascendc(q, k, v, g, beta, scale, out, A_log, dt_bias, lower_bound,
             q, k, v, g, beta.float(), scale=float(scale),
             initial_state=None if initial_state is None else initial_state.float(),
             output_final_state=final_state is not None,
-            A_log=A_log, bias=dt_bias, lower_bound=float(lower_bound),
+            A_log=A_log, bias=dt_bias, lower_bound=float(lower_bound), gate_mode=gate_mode,
             out=out, final_state=final_state,
         )
         return
@@ -131,13 +131,13 @@ def _run_ascendc(q, k, v, g, beta, scale, out, A_log, dt_bias, lower_bound,
             beta.view(shape[:3]).float(), scale=float(scale), out=out.view(shape),
             initial_state=None if initial_state is None else initial_state.float(),
             output_final_state=final_state is not None, final_state=final_state,
-            A_log=A_log, bias=dt_bias, lower_bound=float(lower_bound))
+            A_log=A_log, bias=dt_bias, lower_bound=float(lower_bound), gate_mode=gate_mode)
         return
     ascendc.kda_fwd_ascendc(
         q, k, v, g, beta.float(), scale=float(scale),
         initial_state=None if initial_state is None else initial_state.float(),
         output_final_state=final_state is not None,
-        A_log=A_log, bias=dt_bias, lower_bound=float(lower_bound),
+        A_log=A_log, bias=dt_bias, lower_bound=float(lower_bound), gate_mode=gate_mode,
         out=out, final_state=final_state, sequence_offsets=offsets)
 
 
@@ -152,6 +152,7 @@ def fwd(
     A_log: torch.Tensor,
     dt_bias: torch.Tensor,
     lower_bound: float = LOWER_BOUND_DEFAULT,
+    gate_mode: int = 0,
     initial_state: Optional[torch.Tensor] = None,
     final_state: Optional[torch.Tensor] = None,
     cu_seqlens: Optional[torch.Tensor] = None,
@@ -167,7 +168,7 @@ def fwd(
     if os.environ.get("KDA_AUTO_GRAPH", "0") == "1":
         from .graphs import try_auto_graph
         if try_auto_graph((q, k, v, g, beta, float(scale), out, A_log, dt_bias,
-                           float(lower_bound), initial_state, final_state, cu_seqlens)):
+                           float(lower_bound), gate_mode, initial_state, final_state, cu_seqlens)):
             return
     _run_ascendc(q, k, v, g, beta, float(scale), out, A_log, dt_bias,
-                 float(lower_bound), initial_state, final_state, cu_seqlens)
+                 float(lower_bound), gate_mode, initial_state, final_state, cu_seqlens)

@@ -29,7 +29,7 @@ using RuntimeKey = std::pair<uintptr_t, int32_t>;
 // GIL-protected entry points serialize access to the handle cache.
 std::map<RuntimeKey, std::unordered_map<std::string, Kernel>> g_funcs;
 std::unordered_map<std::string, std::vector<char>> g_binaries;
-constexpr size_t MAX_ARGS = 32;
+constexpr size_t MAX_ARGS = 40;
 
 void Check(aclError err, const std::string &what) {
     if (err != ACL_SUCCESS) {
@@ -81,7 +81,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
            const std::vector<size_t> &argSizes) {
             const auto runtime = CurrentRuntime();
             if (argSizes.empty() || argSizes.size() > MAX_ARGS) {
-                throw std::invalid_argument("kernel ABI must have 1..32 arguments");
+                throw std::invalid_argument("kernel ABI must have 1..40 arguments");
             }
             for (auto size : argSizes) {
                 if (size != 4 && size != 8) throw std::invalid_argument("unsupported ABI argument size");

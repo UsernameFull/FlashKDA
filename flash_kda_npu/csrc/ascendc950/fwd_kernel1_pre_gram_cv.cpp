@@ -122,7 +122,7 @@ extern "C" __global__ __aicore__ void kda_pre_gram_mix(
     GM_ADDR pAqk32, GM_ADDR pAqk16, GM_ADDR pL, GM_ADDR pMaskS, GM_ADDR pMaskL,
     GM_ADDR pLengths, GM_ADDR pSequences,
     int32_t B, int32_t T, int32_t H, float lower_bound, float scale, int32_t unroll,
-    int32_t xRowBytes, int32_t gRowBytes, int32_t gateBf16) {
+    int32_t xRowBytes, int32_t gRowBytes, int32_t gateBf16, int32_t gateMode) {
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);
     // Sequence offsets avoid packing the full input for variable-length batches.
     const auto sequences = reinterpret_cast<__gm__ int64_t *>(pSequences);
@@ -380,6 +380,7 @@ extern "C" __global__ __aicore__ void kda_pre_gram_mix(
     Duplicate(t2, 1.0f, NG);
     for (int32_t hp = 0; hp < NP; ++hp) {
     LocalTensor<float> gfs = gf[hp * NG];
+    if (gateMode == 0) {
     Muls(gfs, gfs, aexp, NG);
     Exp(gfs, gfs, NG);
     Adds(gfs, gfs, 1.0f, NG);
@@ -387,6 +388,29 @@ extern "C" __global__ __aicore__ void kda_pre_gram_mix(
     Div(gfs, t2, gfs, NG);
     Muls(gfs, gfs, lower_bound, NG);
     PipeBarrier<PIPE_V>();
+    } else {
+    // Softplus gate mode: decay = -exp(A_log) * softplus(x) where
+    // softplus(x) = max(x, 0) + ln(1 + exp(-|x|)), overflow-free both sides.
+    Muls(t2, gfs, -1.0f, NG);
+    Min(t2, t2, gfs, NG);
+    PipeBarrier<PIPE_V>();
+    Sub(gfs, gfs, t2, NG);
+    Muls(gfs, gfs, 0.5f, NG);
+    Exp(t2, t2, NG);
+    Adds(t2, t2, 1.0f, NG);
+    PipeBarrier<PIPE_V>();
+    Ln(t2, t2, NG);
+    Add(gfs, gfs, t2, NG);
+    Muls(gfs, gfs, aexp, NG);
+    // Per-token log-decay clamp: bounds tile-relative gram exponents so the
+    // factored 2^(z_i - z_j) products stay finite for any gate magnitude.
+    // Softplus gates are unbounded and reach <-1e3 ln on real Kimi-Linear
+    // checkpoints; e^-5 per clamped step is below bf16 output resolution and
+    // chains of clamped steps decay geometrically, so no error accumulates.
+    Duplicate(t2, -5.0f, NG);
+    Max(gfs, gfs, t2, NG);
+    PipeBarrier<PIPE_V>();
+    }
     }
     // Neutralize padded log-decay after activation so padded tokens preserve
     // state exactly, independent of gate logits, bias and A_log.

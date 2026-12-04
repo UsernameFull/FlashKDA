@@ -35,7 +35,7 @@ class CapturedForward:
 
 def capture_fwd(
     q, k, v, g, beta, scale, out, A_log, dt_bias, lower_bound=-5.0,
-    initial_state=None, final_state=None, *, warmup=3,
+    gate_mode=0, initial_state=None, final_state=None, *, warmup=3,
 ) -> CapturedForward:
     """Warm up and capture a fixed-length forward with caller-owned buffers.
 
@@ -61,7 +61,7 @@ def capture_fwd(
         # Use the execution layer directly: public fwd may enable automatic
         # capture, which would recursively enter this capture helper.
         _run_ascendc(q, k, v, g, beta, float(scale), out, A_log, dt_bias,
-                     float(lower_bound), initial_state, final_state, None)
+                     float(lower_bound), gate_mode, initial_state, final_state, None)
 
     with torch.npu.device(q.device):
         for _ in range(warmup):
@@ -104,7 +104,7 @@ def try_auto_graph(args):
     bypasses this cache so that the caller owns the entire captured graph.
     Capture/replay failures propagate rather than silently retrying a call.
     """
-    (q, k, v, g, beta, scale, out, a_log, bias, lower_bound,
+    (q, k, v, g, beta, scale, out, a_log, bias, lower_bound, gate_mode,
      initial, final, cu_seqlens) = args
     if cu_seqlens is not None or os.environ.get('KDA_PROFILE', '0') == '1':
         return False
@@ -126,7 +126,8 @@ def try_auto_graph(args):
         if cache is None:
             cache = _LOCAL.cache = OrderedDict()
         key = (int(stream.npu_stream), tuple(_signature(x) for x in tensors),
-               scale, lower_bound, tuple(os.environ.get(name) for name in _OPTIONS))
+               scale, lower_bound, gate_mode,
+               tuple(os.environ.get(name) for name in _OPTIONS))
         # Refresh recency so eviction preserves frequently reused graphs.
         entry = cache.pop(key, None)
         if entry is None:
@@ -146,7 +147,7 @@ def try_auto_graph(args):
         # Eager calls initialize compilation and masks before capture; one final
         # warmup suffices for this already exercised signature.
         entry['graph'] = capture_fwd(
-            q, k, v, g, beta, scale, out, a_log, bias, lower_bound,
+            q, k, v, g, beta, scale, out, a_log, bias, lower_bound, gate_mode,
             initial_state=initial, final_state=final, warmup=1,
         )
         entry['graph'].replay()
