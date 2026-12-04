@@ -646,6 +646,13 @@ extern "C" __global__ __aicore__ void kda_pre_gram_mix(
     Ln(t2, t2, NG);
     Add(gfs, gfs, t2, NG);
     Muls(gfs, gfs, aexp, NG);
+    // Per-token log-decay clamp: bounds tile-relative gram exponents so the
+    // factored 2^(z_i - z_j) products stay finite for any gate magnitude.
+    // Softplus gates are unbounded and reach <-1e3 ln on real Kimi-Linear
+    // checkpoints; e^-5 per clamped step is below bf16 output resolution and
+    // chains of clamped steps decay geometrically, so no error accumulates.
+    Duplicate(t2, -5.0f, NG);
+    Max(gfs, gfs, t2, NG);
     PipeBarrier<PIPE_V>();
     }
     }
