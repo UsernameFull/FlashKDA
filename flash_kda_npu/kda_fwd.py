@@ -6,7 +6,7 @@ execution layer is also used by explicit graph capture, without cache lookup.
 from __future__ import annotations
 
 import os
-from typing import Optional
+from typing import Optional, Sequence
 
 import torch
 
@@ -95,7 +95,7 @@ def _sequence_offsets(cu_seqlens, steps):
 
 
 def _run_ascendc(q, k, v, g, beta, scale, out, A_log, dt_bias, lower_bound, gate_mode,
-                 initial_state, final_state, cu_seqlens):
+                 initial_state, final_state, cu_seqlens, cu_seqlens_host=None):
     """Execute validated inputs via fixed, aligned-packed, or general-packed paths."""
     from . import ascendc
 
@@ -111,7 +111,18 @@ def _run_ascendc(q, k, v, g, beta, scale, out, A_log, dt_bias, lower_bound, gate
         )
         return
 
-    offsets = tuple(_sequence_offsets(cu_seqlens, q.shape[1]))
+    if cu_seqlens_host is not None:
+        # Host-known offsets skip the device-to-host sync of _sequence_offsets;
+        # the caller vouches that they match cu_seqlens (serving constructs both).
+        offsets = tuple(int(x) for x in cu_seqlens_host)
+        if len(offsets) != cu_seqlens.numel():
+            raise RuntimeError("cu_seqlens_host must match cu_seqlens length")
+        if offsets[0] != 0 or offsets[-1] != q.shape[1]:
+            raise RuntimeError("cu_seqlens_host must start at 0 and end at T")
+        if any(a > b for a, b in zip(offsets, offsets[1:])):
+            raise RuntimeError("cu_seqlens_host must be nondecreasing")
+    else:
+        offsets = tuple(_sequence_offsets(cu_seqlens, q.shape[1]))
     if q.shape[1] == 0:
         if final_state is not None:
             if initial_state is None:
@@ -156,6 +167,7 @@ def fwd(
     initial_state: Optional[torch.Tensor] = None,
     final_state: Optional[torch.Tensor] = None,
     cu_seqlens: Optional[torch.Tensor] = None,
+    cu_seqlens_host: Optional[Sequence[int]] = None,
 ) -> None:
     """Run native AscendC with CUDA's public dtypes and no automatic fallback.
 
@@ -165,10 +177,13 @@ def fwd(
     """
     _check_public_inputs(q, k, v, g, beta, out, A_log, dt_bias,
                          initial_state, final_state, cu_seqlens)
-    if os.environ.get("KDA_AUTO_GRAPH", "0") == "1":
+    # Graph cache keys on device tensors only, so host-supplied offsets must
+    # take the eager path or a changed cu_seqlens_host would replay stale metadata.
+    if os.environ.get("KDA_AUTO_GRAPH", "0") == "1" and cu_seqlens_host is None:
         from .graphs import try_auto_graph
         if try_auto_graph((q, k, v, g, beta, float(scale), out, A_log, dt_bias,
                            float(lower_bound), gate_mode, initial_state, final_state, cu_seqlens)):
             return
     _run_ascendc(q, k, v, g, beta, float(scale), out, A_log, dt_bias,
-                 float(lower_bound), gate_mode, initial_state, final_state, cu_seqlens)
+                 float(lower_bound), gate_mode, initial_state, final_state,
+                 cu_seqlens, cu_seqlens_host)
