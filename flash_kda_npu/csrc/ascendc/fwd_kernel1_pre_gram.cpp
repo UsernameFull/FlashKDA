@@ -738,6 +738,11 @@ extern "C" __global__ __aicore__ void kda_pre_gram_mix(
     }
     Cast(qf, qnb, RoundMode::CAST_NONE, NG);
     PipeBarrier<PIPE_V>();
+#ifdef KDA_QK_PRENORM
+    // Caller already l2-normalized q in bf16; the in-kernel pass would be an
+    // idempotent recast chain. The fp32 copy must still round-trip through
+    // bf16 so gram operands match the published tiles bit-for-bit.
+#else
 
     Mul(t2, qf, qf, NG);
     PipeBarrier<PIPE_V>();
@@ -754,6 +759,7 @@ extern "C" __global__ __aicore__ void kda_pre_gram_mix(
     PipeBarrier<PIPE_V>();
     Cast(qf, qnb2, RoundMode::CAST_NONE, NG);
     PipeBarrier<PIPE_V>();
+#endif
 
     WaitFlag<HardEvent::MTE2_V>(e2vk);
     if (rows < MT) {
@@ -762,6 +768,9 @@ extern "C" __global__ __aicore__ void kda_pre_gram_mix(
     }
     Cast(kf, knb, RoundMode::CAST_NONE, NG);
     PipeBarrier<PIPE_V>();
+#ifdef KDA_QK_PRENORM
+    // Same pre-normalized contract for k.
+#else
     Mul(t2, kf, kf, NG);
     PipeBarrier<PIPE_V>();
     RowReduce(red, ef, t2);
@@ -777,6 +786,7 @@ extern "C" __global__ __aicore__ void kda_pre_gram_mix(
     PipeBarrier<PIPE_V>();
     Cast(kf, knb2, RoundMode::CAST_NONE, NG);
     PipeBarrier<PIPE_V>();
+#endif
 
     // Center each gate band to keep both operand exponentials within FP32 range.
     const int32_t mid = MID0 + (hp * MT / BS) * BS;

@@ -43,6 +43,9 @@ STATE_PACK_VF_950 = os.environ.get("KDA_950_STATE_PACK_VF", "0") == "1"
 SOLVE_L1_950 = CHUNK == 64 and os.environ.get("KDA_950_SOLVE_L1", "0") == "1"
 SOLVE_OFFSETS_950 = os.environ.get("KDA_950_SOLVE_OFFSETS", "0") == "1"
 PRE_CV_950 = os.environ.get("KDA_950_PRE_CV", "0") == "1"
+# Skip the in-kernel q/k l2norm pass; callers must pass pre-normalized bf16 q/k
+# (the serving wire and the comparison harness already do).
+QK_PRENORM = os.environ.get("KDA_QK_PRENORM", "0") == "1"
 # Cap resident heads so FP32 states and aliased staging fit in the 192 KiB UB.
 # Keep the cap consistent with the compiled kernel to prevent buffer overruns.
 PERSIST_MAXH = max(1, min(4 if CHUNK <= 64 else 2,
@@ -492,6 +495,7 @@ def compile_config() -> dict[str, int]:
         "KDA_950_SOLVE_L1": int(_use_solve_l1()),
         "KDA_950_SOLVE_OFFSETS": int(SOLVE_OFFSETS_950 and _use_solve_l1()),
         "KDA_950_PRE_CV": int(is_950 and PRE_CV_950),
+        "KDA_QK_PRENORM": int(QK_PRENORM),
         "KDA_SOLVE_FUSE": int(SOLVE_FUSE),
         "nv": NV,
     }
@@ -523,6 +527,8 @@ def _rtc_source(rel: str, name: str) -> str:
         if PRE_CV_950 and name == "kda_pre_gram_mix":
             prefix += "#define KDA_950_PRE_CV 1\n"
             rel = "flash_kda_npu/csrc/ascendc950/fwd_kernel1_pre_gram_cv.cpp"
+        if QK_PRENORM and name == "kda_pre_gram_mix":
+            prefix += "#define KDA_QK_PRENORM 1\n"
         if _use_solve_l1() and name == "kda_solve_fused":
             prefix += "#define KDA_950_SOLVE_L1 1\n"
         for header in ("common.h", "pre_gram.h", "solve.h"):
